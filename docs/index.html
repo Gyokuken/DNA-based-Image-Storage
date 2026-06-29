@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DNA Storage Lab — encode an image into DNA</title>
+<style>
+  :root {
+    --bg: #060912;
+    --panel: rgba(20, 26, 40, 0.62);
+    --panel-2: rgba(30, 38, 58, 0.5);
+    --border: rgba(130, 160, 210, 0.16);
+    --text: #eaf0fb;
+    --muted: #93a0ba;
+    --teal: #5ad1c8;
+    --indigo: #6f8bff;
+    --gold: #e7b95c;
+    --pink: #f0709a;
+    --good: #5fd6a0;
+    --bad: #f47a7a;
+    --A: #6f8bff; --C: #5ad1c8; --G: #e7b95c; --T: #f0709a;
+    --r: 16px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); overflow-x: hidden;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.55;
+  }
+  #bg-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; opacity: 0.32; pointer-events: none; }
+  .glow { position: fixed; z-index: 0; filter: blur(90px); opacity: 0.45; pointer-events: none; border-radius: 50%; }
+  .glow.a { width: 420px; height: 420px; background: #1c6e74; top: -120px; left: -100px; }
+  .glow.b { width: 380px; height: 380px; background: #2a3a8a; bottom: -140px; right: -100px; }
+
+  .wrap { position: relative; z-index: 1; max-width: 940px; margin: 0 auto; padding: 64px 22px 90px; }
+
+  header.hero { text-align: center; margin-bottom: 44px; }
+  .badge {
+    display: inline-block; font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase;
+    color: var(--teal); border: 1px solid var(--border); border-radius: 999px;
+    padding: 5px 14px; margin-bottom: 18px; background: rgba(90,209,200,.06);
+  }
+  h1 {
+    font-size: clamp(30px, 6vw, 46px); line-height: 1.08; margin: 0 0 14px; letter-spacing: -1px; font-weight: 800;
+    background: linear-gradient(110deg, #fff 10%, var(--teal) 55%, var(--indigo) 95%);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  header.hero p { color: var(--muted); font-size: 17px; max-width: 600px; margin: 0 auto; }
+
+  .card {
+    background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: var(--r); padding: 26px; margin-bottom: 22px;
+  }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin: 0 0 18px; font-weight: 600; }
+
+  /* Upload */
+  .drop {
+    border: 1.5px dashed rgba(130,160,210,.32); border-radius: var(--r); padding: 40px 20px; text-align: center;
+    cursor: pointer; transition: .2s; position: relative;
+  }
+  .drop:hover, .drop.drag { border-color: var(--teal); background: rgba(90,209,200,.05); }
+  .drop .ic { font-size: 30px; }
+  .drop strong { color: var(--teal); }
+  .drop small { display: block; color: var(--muted); margin-top: 8px; font-size: 13px; }
+  .preview { display: none; align-items: center; gap: 16px; margin-top: 20px; }
+  .preview img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); image-rendering: pixelated; }
+  .preview .m b { display: block; font-size: 15px; } .preview .m span { color: var(--muted); font-size: 13px; }
+
+  .run { margin-top: 22px; width: 100%; padding: 15px; font-size: 15px; font-weight: 700; color: #051016;
+    background: linear-gradient(120deg, var(--teal), var(--indigo)); border: none; border-radius: 12px; cursor: pointer; transition: .15s; }
+  .run:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 30px -10px var(--indigo); }
+  .run:disabled { opacity: .5; cursor: not-allowed; }
+  .err { color: var(--bad); font-size: 14px; text-align: center; margin-top: 14px; display: none; }
+
+  /* Pipeline stepper */
+  .stepper { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .step { flex: 1; text-align: center; opacity: .4; transition: opacity .4s; position: relative; }
+  .step.active { opacity: 1; }
+  .step .dot { width: 38px; height: 38px; margin: 0 auto 9px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--panel-2); border: 1px solid var(--border); font-size: 17px; transition: .4s; }
+  .step.active .dot { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(90,209,200,.12); background: rgba(90,209,200,.12); }
+  .step .lbl { font-size: 12px; color: var(--muted); }
+  .step.active .lbl { color: var(--text); }
+  .step:not(:last-child)::after { content: ""; position: absolute; top: 19px; left: calc(50% + 24px); right: calc(-50% + 24px);
+    height: 2px; background: var(--border); }
+  .step.done:not(:last-child)::after { background: linear-gradient(90deg, var(--teal), var(--indigo)); }
+
+  /* Results */
+  #results { display: none; }
+  .verdict { display: flex; align-items: center; gap: 12px; justify-content: center; margin-bottom: 22px; font-size: 16px; flex-wrap: wrap; }
+  .pill { padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+  .pill.good { background: rgba(95,214,160,.15); color: var(--good); }
+  .pill.bad { background: rgba(244,122,122,.15); color: var(--bad); }
+
+  .imgs { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: center; margin-bottom: 8px; }
+  .imgbox { text-align: center; }
+  .imgbox h3 { font-size: 12px; color: var(--muted); margin: 0 0 10px; text-transform: uppercase; letter-spacing: .8px; }
+  .imgbox img { width: 100%; max-width: 220px; aspect-ratio: 1; object-fit: contain; border-radius: 12px; border: 1px solid var(--border); background: #0a0e18; image-rendering: pixelated; }
+  .imgbox .none { display: grid; place-items: center; aspect-ratio: 1; max-width: 220px; margin: 0 auto; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted); font-size: 13px; padding: 16px; }
+  .arrow { font-size: 22px; color: var(--muted); }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 22px; }
+  .stat { background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .stat .v { font-size: 22px; font-weight: 800; margin-top: 5px; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 13px; color: var(--muted); font-weight: 600; }
+
+  .dna-wrap { margin-top: 24px; }
+  .dna-wrap h3 { font-size: 12px; color: var(--muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .8px; }
+  .dna { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size: 13px; letter-spacing: 1.5px; line-height: 1.8;
+    word-break: break-all; background: #080c15; border: 1px solid var(--border); border-radius: 12px; padding: 14px; max-height: 130px; overflow-y: auto; }
+  .b-A { color: var(--A); } .b-C { color: var(--C); } .b-G { color: var(--G); } .b-T { color: var(--T); }
+  .legend { display: flex; gap: 16px; margin-top: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .legend span b { font-family: monospace; }
+
+  .frag-diff { margin-top: 22px; }
+  .frag-diff h3 { font-size: 12px; color: var(--muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .8px; }
+  .frag-row { font-family: ui-monospace, monospace; font-size: 12.5px; background: #080c15; border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; margin-bottom: 8px; word-break: break-all; }
+  .frag-row .tag { color: var(--muted); display: inline-block; width: 64px; }
+  .mut { background: rgba(240,112,154,.25); color: #ffd0e0; border-radius: 3px; padding: 0 1px; }
+
+  /* Explanation */
+  .explain h2 { color: var(--text); font-size: 19px; text-transform: none; letter-spacing: -.2px; margin-bottom: 6px; }
+  .explain > p.lead { color: var(--muted); margin: 0 0 22px; }
+  .err-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .err-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: var(--panel-2); }
+  .err-card .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .err-card h4 { margin: 0; font-size: 15px; }
+  .err-card .rate { font-family: monospace; font-size: 12px; color: var(--teal); background: rgba(90,209,200,.1); padding: 3px 9px; border-radius: 7px; }
+  .err-card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+  .err-card code { color: var(--text); background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+  .recover { margin-top: 18px; border: 1px solid var(--border); border-radius: 12px; padding: 18px; background: linear-gradient(160deg, rgba(90,209,200,.05), rgba(111,139,255,.05)); }
+  .recover h4 { margin: 0 0 10px; font-size: 15px; }
+  .recover ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+  .recover li { margin-bottom: 7px; }
+  .recover b { color: var(--text); }
+
+  footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 30px; }
+  .spinner { display: inline-block; width: 15px; height: 15px; border: 2px solid rgba(5,16,22,.35); border-top-color: #051016; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -2px; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .reveal { animation: rise .5s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+  @media (max-width: 620px) { .err-grid { grid-template-columns: 1fr; } .imgs { grid-template-columns: 1fr; } .arrow { transform: rotate(90deg); } }
+</style>
+</head>
+<body>
+<canvas id="bg-canvas"></canvas>
+<div class="glow a"></div><div class="glow b"></div>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="badge">Educational · runs entirely in your browser</div>
+    <h1>Store an image in DNA</h1>
+    <p>Upload a picture and watch it get encoded into synthetic DNA, scrambled by sequencing errors, and rebuilt by error-correcting code — no server involved.</p>
+  </header>
+
+  <div class="card">
+    <h2>1 · Choose an image</h2>
+    <div class="drop" id="drop">
+      <div class="ic">🧬</div>
+      <div>Drop an image here or <strong>browse</strong></div>
+      <small>It’s shrunk to a small thumbnail so the whole DNA pipeline runs instantly.</small>
+    </div>
+    <input type="file" id="file" accept="image/*" hidden />
+    <div class="preview" id="preview">
+      <img id="preview-img" alt="" />
+      <div class="m"><b id="preview-name"></b><span id="preview-size"></span></div>
+    </div>
+    <button class="run" id="run" disabled>Run simulation</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div class="card" id="pipeline-card" style="display:none">
+    <h2>2 · Pipeline</h2>
+    <div class="stepper" id="stepper">
+      <div class="step" data-i="0"><div class="dot">🧬</div><div class="lbl">Encode → DNA</div></div>
+      <div class="step" data-i="1"><div class="dot">✂️</div><div class="lbl">Fragment</div></div>
+      <div class="step" data-i="2"><div class="dot">⚡</div><div class="lbl">Add errors</div></div>
+      <div class="step" data-i="3"><div class="dot">🛠️</div><div class="lbl">Recover</div></div>
+    </div>
+  </div>
+
+  <div class="card" id="results">
+    <h2>3 · Result</h2>
+    <div class="verdict" id="verdict"></div>
+    <div class="imgs">
+      <div class="imgbox"><h3>Original (stored)</h3><img id="orig" alt="original" /></div>
+      <div class="arrow">→</div>
+      <div class="imgbox"><h3>Recovered from DNA</h3><div id="rec-slot"></div></div>
+    </div>
+    <div class="stats" id="stats"></div>
+
+    <div class="dna-wrap">
+      <h3>Encoded DNA <span id="dna-meta" style="text-transform:none;letter-spacing:0"></span></h3>
+      <div class="dna" id="dna"></div>
+      <div class="legend">
+        <span><b class="b-A">A</b> adenine</span><span><b class="b-C">C</b> cytosine</span>
+        <span><b class="b-G">G</b> guanine</span><span><b class="b-T">T</b> thymine</span>
+      </div>
+    </div>
+
+    <div class="frag-diff" id="frag-diff"></div>
+  </div>
+
+  <div class="card explain">
+    <h2>How the error simulation works</h2>
+    <p class="lead">Real DNA synthesis, storage and sequencing are noisy. The simulator models four independent failure modes, each applied with a fixed probability. These values are <em>locked</em> for this demo so it always behaves the same way.</p>
+    <div class="err-grid" id="err-grid"></div>
+
+    <div class="recover">
+      <h4>…and how it’s all put back together</h4>
+      <ul>
+        <li><b>Reed–Solomon parity</b> (<span id="x-parity"></span> bytes per 255-byte block) adds redundancy so a block can be rebuilt even with some symbols wrong or missing. It fixes up to <code>parity/2</code> unknown errors, or up to <code>parity</code> erasures, per block.</li>
+        <li><b>CRC + length check per oligo:</b> if a fragment goes missing or its length changed (an insertion/deletion), it’s slotted back as a placeholder and flagged as an <b>erasure</b> — a known-location gap, which costs Reed–Solomon half as much as an unknown error.</li>
+        <li><b>Interleaving:</b> the encoded bytes are spread across many Reed–Solomon blocks before fragmenting, so one damaged oligo costs ~1 symbol per block instead of wiping out a single block.</li>
+        <li><b>Constraint-aware coding:</b> every 2 bits map to a base that rotates from the previous one, which keeps the sequence well-behaved while staying perfectly reversible.</li>
+      </ul>
+    </div>
+  </div>
+
+  <footer>All computation happens locally in JavaScript · <a href="https://github.com" style="color:var(--teal)">deployable on GitHub Pages</a></footer>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+/* -------- Subtle rotating DNA helix background (decorative, isolated) -------- */
+// Lives in its own module and loads three.js via dynamic import, so a CDN
+// hiccup can never break the actual tool below.
+try {
+  const THREE = await import('three');
+  const canvas = document.getElementById('bg-canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+  camera.position.set(0, 0, 22);
+  const helix = new THREE.Group(); scene.add(helix);
+  const cA = new THREE.Color(0x5ad1c8), cB = new THREE.Color(0x6f8bff);
+  const sphere = new THREE.SphereGeometry(0.3, 16, 16);
+  const turns = 28, radius = 3.3, span = 32;
+  for (let i = 0; i < turns; i++) {
+    const t = i / turns, y = (t - 0.5) * span, a = t * Math.PI * 7;
+    const s1 = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ color: cA }));
+    const s2 = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ color: cB }));
+    s1.position.set(Math.cos(a) * radius, y, Math.sin(a) * radius);
+    s2.position.set(Math.cos(a + Math.PI) * radius, y, Math.sin(a + Math.PI) * radius);
+    const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, radius * 2, 6), new THREE.MeshBasicMaterial({ color: 0x36425e }));
+    rung.position.y = y; rung.rotation.z = Math.PI / 2; rung.rotation.y = -a;
+    helix.add(s1, s2, rung);
+  }
+  helix.rotation.z = 0.32;
+  function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  addEventListener('resize', resize); resize();
+  let raf; (function loop() { raf = requestAnimationFrame(loop); helix.rotation.y += 0.0022; renderer.render(scene, camera); })();
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAnimationFrame(raf); else loop(); });
+} catch (e) { /* three.js unavailable — the background is purely decorative */ }
+</script>
+
+<script type="module">
+import { runPipeline, DEFAULTS } from './dna.js';
+
+/* ----------------------------- App logic ----------------------------- */
+const $ = (id) => document.getElementById(id);
+let thumb = null; // { bytes, url, w, h }
+
+const drop = $('drop'), fileInput = $('file'), runBtn = $('run'), errBox = $('err');
+drop.addEventListener('click', () => fileInput.click());
+['dragover', 'dragenter'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('drag'); }));
+drop.addEventListener('drop', ev => { if (ev.dataTransfer.files[0]) pickFile(ev.dataTransfer.files[0]); });
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) pickFile(fileInput.files[0]); });
+
+function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+
+async function pickFile(file) {
+  if (!file.type.startsWith('image/')) return showErr('Please choose an image file.');
+  hideErr();
+  try {
+    const img = await loadImage(URL.createObjectURL(file));
+    const max = 96, scale = Math.min(1, max / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    cv.getContext('2d').drawImage(img, 0, 0, w, h);
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    thumb = { bytes, url: URL.createObjectURL(blob), w, h };
+    $('preview').style.display = 'flex';
+    $('preview-img').src = thumb.url;
+    $('preview-name').textContent = file.name;
+    $('preview-size').textContent = `stored as ${w}×${h} thumbnail · ${bytes.length.toLocaleString()} bytes`;
+    runBtn.disabled = false;
+  } catch { showErr('Could not read that image.'); }
+}
+
+function showErr(m) { errBox.textContent = m; errBox.style.display = 'block'; }
+function hideErr() { errBox.style.display = 'none'; }
+
+async function stepThrough() {
+  $('pipeline-card').style.display = 'block';
+  const steps = [...document.querySelectorAll('.step')];
+  steps.forEach(s => s.classList.remove('active', 'done'));
+  for (let i = 0; i < steps.length; i++) {
+    steps[i].classList.add('active');
+    await new Promise(r => setTimeout(r, 280));
+    if (i < steps.length - 1) steps[i].classList.add('done');
+  }
+}
+
+runBtn.addEventListener('click', async () => {
+  if (!thumb) return;
+  runBtn.disabled = true; runBtn.innerHTML = '<span class="spinner"></span>Encoding & simulating…';
+  await stepThrough();
+  // let the UI paint before the (fast) synchronous compute
+  await new Promise(r => setTimeout(r, 30));
+  const result = runPipeline(thumb.bytes);
+  render(result);
+  runBtn.disabled = false; runBtn.textContent = 'Run again (new random errors)';
+});
+
+function colorBases(seq) { return seq.replace(/[ACGT]/g, b => `<span class="b-${b}">${b}</span>`); }
+
+function render(result) {
+  const s = result.statistics;
+  $('orig').src = thumb.url;
+
+  // recovered image from recovered bytes
+  const rec = $('rec-slot'); rec.innerHTML = '';
+  const blob = new Blob([result.recovered], { type: 'image/png' });
+  const img = new Image(); img.alt = 'recovered';
+  img.onerror = () => { rec.innerHTML = `<div class="none">Recovered data was too corrupted to render as an image.</div>`; };
+  img.src = URL.createObjectURL(blob); rec.appendChild(img);
+
+  $('verdict').innerHTML = s.recovery_successful
+    ? `<span class="pill good">✓ Perfect recovery</span> the image returned byte-for-byte despite ${s.mutation_count + s.fragments_lost} corruptions`
+    : `<span class="pill ${s.recovery_accuracy_percent > 92 ? 'good' : 'bad'}">${s.recovery_accuracy_percent}% recovered</span> ${s.ecc_successful ? 'corrected by ECC' : 'errors exceeded ECC capacity'}`;
+
+  const fmt = n => typeof n === 'number' ? n.toLocaleString() : n;
+  const stats = [
+    ['Stored size', `${fmt(s.original_bytes)}<small> B</small>`],
+    ['DNA bases', fmt(s.dna_bases)],
+    ['GC content', `${s.gc_percent}<small>%</small>`],
+    ['Density', `${s.storage_density_bits_per_base}<small> bits/base</small>`],
+    ['Oligos', `${fmt(s.surviving_fragments)} <small>/ ${fmt(s.fragment_count)}</small>`],
+    ['Substitutions', fmt(s.substitutions)],
+    ['Insertions', fmt(s.insertions)],
+    ['Deletions', fmt(s.deletions)],
+    ['Oligos lost', fmt(s.fragments_lost)],
+    ['Corrupted oligos', fmt(s.crc_failed_fragments)],
+  ];
+  $('stats').innerHTML = stats.map(([k, v]) => `<div class="stat reveal"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  const shown = result.dna.slice(0, 600);
+  $('dna').innerHTML = colorBases(shown);
+  $('dna-meta').textContent = `— ${result.dna.length.toLocaleString()} bases total${result.dna.length > 600 ? ', first 600 shown' : ''}`;
+
+  // before/after of one corrupted oligo
+  const hit = result.mutated.find(f => f.mutations > 0);
+  const fd = $('frag-diff');
+  if (hit) {
+    const clean = result.fragments[hit.index].payload;
+    fd.innerHTML = `<h3>A corrupted oligo (#${hit.index + 1}) before vs after the channel</h3>
+      <div class="frag-row"><span class="tag">sent</span>${colorBases(clean)}</div>
+      <div class="frag-row"><span class="tag">received</span>${diffBases(clean, hit.payload)}</div>`;
+  } else { fd.innerHTML = ''; }
+
+  $('results').style.display = 'block';
+  $('results').classList.remove('reveal'); void $('results').offsetWidth; $('results').classList.add('reveal');
+}
+
+// highlight bases in `got` that differ from `sent` (handles indels loosely by position)
+function diffBases(sent, got) {
+  let out = '';
+  for (let i = 0; i < got.length; i++) {
+    const b = got[i];
+    const changed = sent[i] !== b;
+    out += changed ? `<span class="mut">${b}</span>` : `<span class="b-${b}">${b}</span>`;
+  }
+  return out;
+}
+
+/* -------- Fill the educational section from the actual fixed values -------- */
+(function fillExplain() {
+  const pct = x => (x * 100 < 0.1 ? (x * 100).toFixed(2) : (x * 100).toFixed(1)) + '%';
+  const cards = [
+    ['Substitution', '🔤', pct(DEFAULTS.substitution),
+      `Every base is examined independently; with probability <code>${pct(DEFAULTS.substitution)}</code> it’s swapped for one of the three other bases. This is a coin flip per base — a Bernoulli trial — so a longer strand accumulates more swaps.`],
+    ['Insertion', '➕', pct(DEFAULTS.insertion),
+      `After each base, with probability <code>${pct(DEFAULTS.insertion)}</code> a random extra base is spliced in. Insertions shift everything downstream, so they’re costlier than a simple swap.`],
+    ['Deletion', '➖', pct(DEFAULTS.deletion),
+      `Each base is dropped with probability <code>${pct(DEFAULTS.deletion)}</code>. Like insertions, a deletion knocks the rest of the oligo out of frame — which is why the decoder treats a length change as a whole-oligo erasure.`],
+    ['Fragment loss', '🗑️', pct(DEFAULTS.loss),
+      `Whole oligos vanish during storage/sequencing. Each fragment is dropped entirely with probability <code>${pct(DEFAULTS.loss)}</code> — applied once per oligo, not per base, so it isn’t amplified by length.`],
+  ];
+  $('err-grid').innerHTML = cards.map(([t, ic, r, d]) =>
+    `<div class="err-card"><div class="top"><h4>${ic} ${t}</h4><span class="rate">${r}</span></div><p>${d}</p></div>`).join('');
+  $('x-parity').textContent = DEFAULTS.parityBytes;
+})();
+</script>
+</body>
+</html>
