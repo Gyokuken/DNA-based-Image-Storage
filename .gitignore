@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.venv/
+uploads/*
+!uploads/.gitkeep
+.claude/
+sampleimage.jpg

@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DNA Storage Simulator</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: rgba(18, 22, 33, 0.72);
+    --panel-solid: #121621;
+    --border: rgba(120, 150, 200, 0.16);
+    --text: #e8edf7;
+    --muted: #8b97ad;
+    --accent: #5ad1c8;
+    --accent-2: #6f8bff;
+    --good: #57d39a;
+    --bad: #f07a7a;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  /* Three.js canvas sits behind everything, low opacity so it never dominates */
+  #bg-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    opacity: 0.38;
+    pointer-events: none;
+  }
+  .wrap {
+    position: relative;
+    z-index: 1;
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 56px 24px 80px;
+  }
+  header { text-align: center; margin-bottom: 38px; }
+  header h1 {
+    font-size: 30px;
+    font-weight: 700;
+    margin: 0 0 8px;
+    letter-spacing: -0.5px;
+  }
+  header h1 .dot { color: var(--accent); }
+  header p { color: var(--muted); margin: 0; font-size: 15px; }
+
+  .card {
+    background: var(--panel);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-bottom: 22px;
+  }
+
+  /* Drop zone */
+  .drop {
+    border: 1.5px dashed rgba(120, 150, 200, 0.35);
+    border-radius: var(--radius);
+    padding: 30px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+  }
+  .drop:hover, .drop.drag { border-color: var(--accent); background: rgba(90, 209, 200, 0.06); }
+  .drop strong { color: var(--accent); }
+  .drop small { display: block; color: var(--muted); margin-top: 6px; font-size: 13px; }
+  .preview-row { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
+  .preview-row img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+  .preview-row .meta { font-size: 13px; color: var(--muted); }
+  .preview-row .meta b { color: var(--text); display: block; font-size: 14px; }
+
+  /* Controls */
+  .controls { margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px 26px; }
+  .slider label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 7px; }
+  .slider label .val { color: var(--accent); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  .run {
+    margin-top: 24px;
+    width: 100%;
+    padding: 14px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #06141a;
+    background: linear-gradient(120deg, var(--accent), var(--accent-2));
+    border: none;
+    border-radius: 11px;
+    cursor: pointer;
+    transition: transform .12s, opacity .2s;
+  }
+  .run:hover { transform: translateY(-1px); }
+  .run:disabled { opacity: .55; cursor: not-allowed; transform: none; }
+
+  /* Results */
+  #results { display: none; }
+  .imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .imgbox { text-align: center; }
+  .imgbox h3 { font-size: 13px; color: var(--muted); margin: 0 0 10px; font-weight: 500; text-transform: uppercase; letter-spacing: .6px; }
+  .imgbox img { width: 100%; max-height: 260px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border); background: #0c0f17; }
+  .imgbox .none { color: var(--muted); padding: 60px 0; border: 1px dashed var(--border); border-radius: 10px; font-size: 13px; }
+
+  .verdict { display: flex; align-items: center; gap: 10px; justify-content: center; margin: 20px 0 4px; font-size: 15px; font-weight: 600; }
+  .pill { padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .pill.good { background: rgba(87,211,154,.14); color: var(--good); }
+  .pill.bad { background: rgba(240,122,122,.14); color: var(--bad); }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 8px; }
+  .stat { background: rgba(255,255,255,.025); border: 1px solid var(--border); border-radius: 10px; padding: 13px 14px; }
+  .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .stat .v { font-size: 20px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+  .dna-view { margin-top: 6px; }
+  .dna-view h3 { font-size: 13px; color: var(--muted); margin: 0 0 8px; font-weight: 500; }
+  .dna-seq { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.7; letter-spacing: 1px; word-break: break-all; background: #0a0d14; border: 1px solid var(--border); border-radius: 10px; padding: 14px; max-height: 150px; overflow-y: auto; }
+  .b-A { color: #6f8bff; } .b-C { color: #5ad1c8; } .b-G { color: #e0b15a; } .b-T { color: #f07a7a; }
+
+  .err { color: var(--bad); font-size: 14px; text-align: center; margin-top: 14px; display: none; }
+  .spinner { display: inline-block; width: 15px; height: 15px; border: 2px solid rgba(6,20,26,.35); border-top-color: #06141a; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -2px; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  @media (max-width: 640px) {
+    .controls, .imgs { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<canvas id="bg-canvas"></canvas>
+
+<div class="wrap">
+  <header>
+    <h1>DNA Storage Simulator<span class="dot">.</span></h1>
+    <p>Encode an image into synthetic DNA, simulate sequencing errors, and recover it.</p>
+  </header>
+
+  <div class="card">
+    <div class="drop" id="drop">
+      <div>Drop an image here or <strong>browse</strong></div>
+      <small>PNG, JPG, GIF — anything works. Smaller images run faster.</small>
+    </div>
+    <input type="file" id="file" accept="image/*" hidden />
+    <div class="preview-row" id="preview" style="display:none">
+      <img id="preview-img" alt="" />
+      <div class="meta"><b id="preview-name"></b><span id="preview-size"></span></div>
+    </div>
+
+    <div class="controls">
+      <div class="slider">
+        <label>Substitution rate <span class="val" id="v-sub">0.1%</span></label>
+        <input type="range" id="sub" min="0" max="5" step="0.1" value="0.1" />
+      </div>
+      <div class="slider">
+        <label>Insertion rate <span class="val" id="v-ins">0.0%</span></label>
+        <input type="range" id="ins" min="0" max="5" step="0.1" value="0" />
+      </div>
+      <div class="slider">
+        <label>Deletion rate <span class="val" id="v-del">0.0%</span></label>
+        <input type="range" id="del" min="0" max="5" step="0.1" value="0" />
+      </div>
+      <div class="slider">
+        <label>Fragment loss rate <span class="val" id="v-loss">0.0%</span></label>
+        <input type="range" id="loss" min="0" max="5" step="0.1" value="0" />
+      </div>
+      <div class="slider" style="grid-column: 1 / -1;">
+        <label>Reed–Solomon parity <span class="val" id="v-parity"></span></label>
+        <input type="range" id="parity" min="16" max="128" step="16" value="32" />
+      </div>
+    </div>
+
+    <button class="run" id="run" disabled>Run simulation</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div class="card" id="results">
+    <div class="verdict" id="verdict"></div>
+    <div class="imgs">
+      <div class="imgbox">
+        <h3>Original</h3>
+        <img id="orig" alt="original" />
+      </div>
+      <div class="imgbox">
+        <h3>Recovered</h3>
+        <div id="rec-slot"></div>
+      </div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="dna-view">
+      <h3>DNA sequence <span id="dna-meta" style="color:var(--muted)"></span></h3>
+      <div class="dna-seq" id="dna"></div>
+    </div>
+  </div>
+
+  <footer>Reed–Solomon ECC · constraint-aware base encoding · in-memory pipeline</footer>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ---------- Subtle rotating DNA helix background ---------- */
+(function () {
+  const canvas = document.getElementById('bg-canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+  camera.position.set(0, 0, 22);
+
+  const helix = new THREE.Group();
+  scene.add(helix);
+
+  const cA = new THREE.Color(0x5ad1c8);
+  const cB = new THREE.Color(0x6f8bff);
+  const sphereGeo = new THREE.SphereGeometry(0.32, 16, 16);
+  const turns = 26, radius = 3.4, span = 30;
+
+  for (let i = 0; i < turns; i++) {
+    const t = i / turns;
+    const y = (t - 0.5) * span;
+    const angle = t * Math.PI * 7;
+
+    const m1 = new THREE.MeshBasicMaterial({ color: cA });
+    const m2 = new THREE.MeshBasicMaterial({ color: cB });
+    const s1 = new THREE.Mesh(sphereGeo, m1);
+    const s2 = new THREE.Mesh(sphereGeo, m2);
+    s1.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+    s2.position.set(Math.cos(angle + Math.PI) * radius, y, Math.sin(angle + Math.PI) * radius);
+    helix.add(s1, s2);
+
+    // rung connecting the two backbones
+    const rungGeo = new THREE.CylinderGeometry(0.045, 0.045, radius * 2, 6);
+    const rung = new THREE.Mesh(rungGeo, new THREE.MeshBasicMaterial({ color: 0x39445e }));
+    rung.position.set(0, y, 0);
+    rung.rotation.z = Math.PI / 2;
+    rung.rotation.y = -angle;
+    helix.add(rung);
+  }
+  helix.rotation.z = 0.35;
+
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  let raf;
+  function animate() {
+    raf = requestAnimationFrame(animate);
+    helix.rotation.y += 0.0024; // slow, calm rotation
+    renderer.render(scene, camera);
+  }
+  // pause when tab hidden to save cycles
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelAnimationFrame(raf); else animate();
+  });
+  animate();
+})();
+
+/* ---------- App logic ---------- */
+const $ = (id) => document.getElementById(id);
+let selectedFile = null;
+
+const drop = $('drop'), fileInput = $('file'), runBtn = $('run'), errBox = $('err');
+
+drop.addEventListener('click', () => fileInput.click());
+['dragover', 'dragenter'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('drag'); }));
+drop.addEventListener('drop', ev => { if (ev.dataTransfer.files[0]) setFile(ev.dataTransfer.files[0]); });
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) setFile(fileInput.files[0]); });
+
+function setFile(f) {
+  if (!f.type.startsWith('image/')) { showErr('Please choose an image file.'); return; }
+  selectedFile = f;
+  hideErr();
+  $('preview').style.display = 'flex';
+  $('preview-img').src = URL.createObjectURL(f);
+  $('preview-name').textContent = f.name;
+  $('preview-size').textContent = (f.size / 1024).toFixed(1) + ' KB';
+  runBtn.disabled = false;
+}
+
+// slider labels
+const sliders = { sub: 'v-sub', ins: 'v-ins', del: 'v-del', loss: 'v-loss' };
+for (const [id, label] of Object.entries(sliders)) {
+  const el = $(id);
+  const update = () => $(label).textContent = parseFloat(el.value).toFixed(1) + '%';
+  el.addEventListener('input', update); update();
+}
+
+// Parity isn't a percentage — show how many byte-errors each RS block can fix.
+const parityEl = $('parity');
+const updateParity = () => $('v-parity').textContent =
+  `${parityEl.value} bytes · fixes ~${parityEl.value / 2} errors / block`;
+parityEl.addEventListener('input', updateParity); updateParity();
+
+function showErr(m) { errBox.textContent = m; errBox.style.display = 'block'; }
+function hideErr() { errBox.style.display = 'none'; }
+
+runBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+  hideErr();
+  runBtn.disabled = true;
+  runBtn.innerHTML = '<span class="spinner"></span>Encoding & simulating…';
+
+  const fd = new FormData();
+  fd.append('file', selectedFile);
+  fd.append('substitution_rate', (+$('sub').value / 100).toString());
+  fd.append('insertion_rate', (+$('ins').value / 100).toString());
+  fd.append('deletion_rate', (+$('del').value / 100).toString());
+  fd.append('loss_rate', (+$('loss').value / 100).toString());
+  fd.append('parity_bytes', parityEl.value);
+
+  try {
+    const res = await fetch('/simulate', { method: 'POST', body: fd });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || ('Server error (' + res.status + ')'));
+    }
+    render(await res.json());
+  } catch (e) {
+    showErr(e.message || 'Something went wrong.');
+  } finally {
+    runBtn.disabled = false;
+    runBtn.textContent = 'Run simulation';
+  }
+});
+
+function render(data) {
+  const s = data.statistics;
+  $('orig').src = data.original_image;
+
+  const recSlot = $('rec-slot');
+  recSlot.innerHTML = '';
+  if (data.recovered_image) {
+    const img = new Image();
+    img.alt = 'recovered';
+    // Corrupt recovered bytes aren't a valid image — fall back to a clean message
+    // instead of a broken-image icon.
+    img.onerror = () => {
+      recSlot.innerHTML = `<div class="none">Recovered data is corrupt —<br>too many errors to render an image.</div>`;
+    };
+    img.src = data.recovered_image;
+    recSlot.appendChild(img);
+  } else {
+    recSlot.innerHTML = `<div class="none">Recovery failed —<br>too much corruption to reassemble.</div>`;
+  }
+
+  const ok = s.recovery_successful;
+  $('verdict').innerHTML = ok
+    ? `<span class="pill good">Perfect recovery</span> the image came back byte-for-byte`
+    : `<span class="pill ${s.recovery_accuracy_percent > 90 ? 'good' : 'bad'}">${s.recovery_accuracy_percent}% recovered</span> ${s.ecc_successful ? 'ECC corrected the errors' : 'errors exceeded ECC capacity'}`;
+
+  const fmt = (n) => typeof n === 'number' ? n.toLocaleString() : n;
+  const stats = [
+    ['Original size', fmt(s.original_bytes) + ' B'],
+    ['DNA bases', fmt(s.dna_bases)],
+    ['GC content', s.gc_percent + '%'],
+    ['Density', s.storage_density_bits_per_base + ' bits/base'],
+    ['Fragments', `${s.surviving_fragments} / ${s.fragment_count}`],
+    ['Substitutions', fmt(s.substitutions)],
+    ['Insertions', fmt(s.insertions)],
+    ['Deletions', fmt(s.deletions)],
+    ['CRC failures', fmt(s.crc_failed_fragments)],
+    ['Longest homopolymer', s.homopolymers.longest_run],
+  ];
+  $('stats').innerHTML = stats.map(([k, v]) =>
+    `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  const seq = data.dna_sequence || '';
+  const shown = seq.slice(0, 1200);
+  $('dna').innerHTML = shown.replace(/[ACGT]/g, b => `<span class="b-${b}">${b}</span>`);
+  $('dna-meta').textContent = ` (${seq.length.toLocaleString()} bases${seq.length > 1200 ? ', showing first 1,200' : ''})`;
+
+  $('results').style.display = 'block';
+  $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+</script>
+</body>
+</html>
